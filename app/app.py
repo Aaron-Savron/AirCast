@@ -1065,12 +1065,12 @@ def already_running() -> bool:
 
 
 def background_jobs() -> None:
+    threading.Thread(target=UPDATER.loop, daemon=True).start()
     if OFFLINE:
         TOOLS.ensure()
         LIB.scan()
         return
     TVBOX.check()
-    threading.Thread(target=UPDATER.loop, daemon=True).start()
     if TOOLS.ensure():
         global FFMPEG
         FFMPEG = None

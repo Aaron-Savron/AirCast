@@ -254,5 +254,6 @@ class Updater:
         log.info("update %s installed; it starts next time", tag)
 
     def relaunch(self) -> None:
-        launch_detached([str(INSTALL_DIR / EXE_NAME if (INSTALL_DIR / EXE_NAME).exists() else Path(sys.executable)),
-                         "--reuse-window"])
+        """Start the new build (now under the original exe name) and let it take over the open window."""
+        keep = [a for a in sys.argv[1:] if a in ("--no-install", "--no-window")]
+        launch_detached([sys.executable, "--reuse-window", *keep])
