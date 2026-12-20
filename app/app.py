@@ -46,7 +46,52 @@ CONFIG = STATE / "config.json"
 THUMBS = DATA / "thumbs"
 SUBS = DATA / "subs"
 UNPACK_TO = HOME / "Videos"
-SEARCH = [(HOME / "Videos", 4), (HOME / "Downloads", 2), (HOME / "Movies", 3)]
+def known_folder(guid: str, fallback: Path) -> Path:
+    """Where Windows really keeps a folder like Downloads (it may have been moved to OneDrive or another drive)."""
+    if os.name != "nt":
+        return fallback
+    try:
+        import ctypes  # noqa: PLC0415
+        import uuid  # noqa: PLC0415
+        from ctypes import wintypes  # noqa: PLC0415
+
+        class GUID(ctypes.Structure):
+            _fields_ = [("Data1", wintypes.DWORD), ("Data2", wintypes.WORD), ("Data3", wintypes.WORD),
+                        ("Data4", ctypes.c_ubyte * 8)]
+        u = uuid.UUID(guid)
+        g = GUID(u.fields[0], u.fields[1], u.fields[2], (ctypes.c_ubyte * 8)(*u.bytes[8:]))
+        out = ctypes.c_wchar_p()
+        if ctypes.windll.shell32.SHGetKnownFolderPath(ctypes.byref(g), 0, None, ctypes.byref(out)) == 0:
+            p = Path(out.value)
+            ctypes.windll.ole32.CoTaskMemFree(out)
+            return p
+    except Exception:  # noqa: BLE001
+        pass
+    return fallback
+
+
+def search_roots() -> list[tuple[Path, int]]:
+    roots = [(known_folder("374DE290-123F-4565-9164-39C4925E467B", HOME / "Downloads"), 3),
+             (known_folder("18989B1D-99B5-455B-841C-AB7C74E4DDFC", HOME / "Videos"), 4),
+             (known_folder("B4BFCC3A-DB2C-424C-B029-7FE99A87C641", HOME / "Desktop"), 2),
+             (HOME / "Downloads", 3), (HOME / "Videos", 4), (HOME / "Movies", 3)]
+    seen, out = set(), []
+    for p, depth in roots:
+        key = str(p).lower()
+        if key not in seen and p.is_dir():
+            seen.add(key)
+            out.append((p, depth))
+    return out
+
+
+CLOUD_ONLY = 0x00400000 | 0x00001000  # RECALL_ON_DATA_ACCESS | OFFLINE: an online-only OneDrive file
+
+
+def is_cloud_only(p: Path) -> bool:
+    try:
+        return bool(getattr(p.stat(), "st_file_attributes", 0) & CLOUD_ONLY)
+    except OSError:
+        return True
 VIDEO_EXT = {".mkv", ".mp4", ".m4v", ".avi", ".mov", ".webm", ".ts", ".wmv"}
 MIN_SIZE = 40 * 1024 * 1024  # skip clips and samples
 SKIP_DIRS = {"node_modules", "$recycle.bin", "captures", "screen recordings", "screenshots"}  # Game Bar / Snipping Tool
@@ -166,9 +211,15 @@ class Library:
         try:
             found: dict[str, dict] = {}
             files = [Path(p) for p in self.extra if Path(p).exists()]
-            for root, depth in SEARCH:
+            roots = search_roots()
+            log.info("scanning %s", ", ".join(str(r) for r, _ in roots))
+            for root, depth in roots:
                 files += self._walk(root, depth)
+            seen_files: set[str] = set()
             for f in files:
+                if str(f).lower() in seen_files:
+                    continue
+                seen_files.add(str(f).lower())
                 if f.suffix.lower() == ".zip":
                     for it in self._zip_items(f):
                         found[it["id"]] = it
@@ -190,7 +241,7 @@ class Library:
 
     def _walk(self, root: Path, depth: int) -> list[Path]:
         out: list[Path] = []
-        if not root.exists() or "onedrive" in str(root).lower():
+        if not root.exists():
             return out
         base = len(root.parts)
         for dirpath, dirnames, filenames in os.walk(root):
@@ -199,8 +250,8 @@ class Library:
             dirnames[:] = [d for d in dirnames if not d.startswith(".") and d.lower() not in SKIP_DIRS]
             for n in filenames:
                 p = Path(dirpath) / n
-                if p.suffix.lower() in VIDEO_EXT or p.suffix.lower() == ".zip":
-                    out.append(p)
+                if (p.suffix.lower() in VIDEO_EXT or p.suffix.lower() == ".zip") and not is_cloud_only(p):
+                    out.append(p)  # (an online-only OneDrive file would start a big download just to look at it)
         return out
 
     def _file_item(self, f: Path) -> dict | None:
@@ -243,12 +294,17 @@ class Library:
         if cached and cached.get("stamp") == stamp:
             return cached["info"]
         try:
+            ffprobe()
+        except Exception:  # noqa: BLE001  no video tools yet: list it anyway, details come later
+            return {"duration": 0, "audio": [], "subs": [], "hdr": False, "height": 0}
+        try:
             out = subprocess.run([ffprobe(), "-v", "error", "-show_entries",
                                   "format=duration:stream=index,codec_type,codec_name,channels,width,height,color_transfer:stream_tags=language,title",
                                   "-of", "json", "--", src], capture_output=True, text=True, timeout=30,
                                  creationflags=NO_WINDOW).stdout
             j = json.loads(out)
-        except Exception:  # noqa: BLE001
+        except Exception as e:  # noqa: BLE001
+            log.warning("couldn't read %s: %s", src, e)
             return None
         streams = j.get("streams", [])
         video = next((s for s in streams if s.get("codec_type") == "video"), None)
@@ -328,6 +384,18 @@ class Library:
         if str(p) not in self.extra:
             self.extra.append(str(p))
             save_json(DATA / "extra.json", self.extra)
+        if p.suffix.lower() == ".zip":
+            zitems = self._zip_items(p)
+            log.info("opened zip %s: %d videos", p, len(zitems))
+            if not zitems:
+                return None
+            with self.lock:
+                for z in zitems:
+                    self.items[z["id"]] = z
+            save_json(DATA / "meta.json", self.meta)
+            threading.Thread(target=self._make_thumbs, daemon=True).start()
+            first = sorted(zitems, key=lambda i: (i.get("season") or 0, i.get("episode") or 0, i.get("title", "")))[0]
+            return first
         it = self._file_item(p) if p.suffix.lower() in VIDEO_EXT else None
         if it:
             with self.lock:
@@ -938,8 +1006,9 @@ def pick_file() -> str | None:
     root.withdraw()
     root.attributes("-topmost", True)
     path = filedialog.askopenfilename(parent=root, title="Choose a movie to play on the TV",
-                                      initialdir=str(HOME / "Videos"),
-                                      filetypes=[("Movies", " ".join("*" + e for e in sorted(VIDEO_EXT))), ("All files", "*.*")])
+                                      initialdir=str(known_folder("374DE290-123F-4565-9164-39C4925E467B", HOME / "Downloads")),
+                                      filetypes=[("Movies and zip files", " ".join("*" + e for e in sorted(VIDEO_EXT | {".zip"}))),
+                                                 ("All files", "*.*")])
     root.destroy()
     return path or None
 
@@ -1026,7 +1095,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self._json({"ok": True, "item": None})
                 it = LIB.add_file(chosen)
                 if not it:
-                    return self._json({"ok": False, "error": "That file doesn't look like a movie AirCast can play."})
+                    log.info("browse: nothing playable in %s", chosen)
+                    return self._json({"ok": False, "error": "AirCast couldn't find a movie in that file."})
                 return self._json({"ok": True, "item": {"id": it["id"], "title": it["title"]}})
             else:
                 return self._json({"ok": False, "error": "unknown"}, 404)
@@ -1071,11 +1141,12 @@ def background_jobs() -> None:
         LIB.scan()
         return
     TVBOX.check()
-    if TOOLS.ensure():
-        global FFMPEG
-        FFMPEG = None
+    global FFMPEG
+    tools_ok = TOOLS.ensure()
+    FFMPEG = None
+    if tools_ok:
         threading.Thread(target=PLAYER.warm_up, daemon=True).start()
-        LIB.scan()
+    LIB.scan()
     while True:
         if PLAYER.phase in ("idle", "error", "ended", "paused") and time.time() - TVBOX.checked > 20:
             TVBOX.check()
