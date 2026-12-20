@@ -1,0 +1,17 @@
+# private to this computer: pairing keys, chosen TV, lip-sync tweak
+creds.json
+config.json
+av_offset.txt
+# app data: library cache, watch progress, thumbnails, logs, the window profile
+app/data/
+# experiments, logs and build output
+_dev/
+research/info_full.json
+movie_log.txt
+movie_err.txt
+*.lnk
+__pycache__/
+*.pyc
+build/
+dist/
+app/make_shortcuts.ps1

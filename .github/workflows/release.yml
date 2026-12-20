@@ -1,0 +1,48 @@
+# Push a tag like v1.2.3 and this builds AirCast.exe and publishes it as a GitHub release.
+# Installed copies check the latest release every few hours and update themselves.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller==6.22.3
+
+      - name: Stamp the version from the tag
+        shell: pwsh
+        run: |
+          $v = "${{ github.ref_name }}".TrimStart("v")
+          (Get-Content app/version.py) -replace '^VERSION = ".*"', "VERSION = `"$v`"" | Set-Content app/version.py
+          Get-Content app/version.py
+
+      - name: Build AirCast.exe
+        run: pyinstaller --noconfirm AirCast.spec
+
+      - name: Smoke test
+        shell: pwsh
+        run: |
+          $p = Start-Process dist/AirCast.exe -ArgumentList "--mirror","--help" -NoNewWindow -Wait -PassThru -RedirectStandardOutput help.txt
+          if ($p.ExitCode -ne 0) { throw "engine failed to start" }
+          if (-not (Select-String -Path help.txt -Pattern "usage:" -Quiet)) { throw "no help text" }
+
+      - name: Publish release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/AirCast.exe
+          generate_release_notes: true

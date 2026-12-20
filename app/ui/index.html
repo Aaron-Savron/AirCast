@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AirCast TV</title>
+<link rel="icon" href="/icon.png">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div class="cabinet">
+
+  <!-- ============ left: the tape shelf ============ -->
+  <aside class="shelf-unit" aria-label="Your movies and shows">
+    <div class="shelf-plate">
+      <h2>Your movies and shows</h2>
+    </div>
+    <div class="shelf" id="library" role="listbox" aria-label="Choose something to watch"></div>
+    <div class="shelf-foot">
+      <button class="chip" id="browseBtn">Open a file…</button>
+      <button class="chip" id="screenBtn" title="Picture only, no sound">Mirror my screen</button>
+    </div>
+  </aside>
+
+  <!-- ============ right: the receiver ============ -->
+  <section class="receiver" aria-label="Player">
+    <span class="screw tl" aria-hidden="true"></span><span class="screw tr" aria-hidden="true"></span>
+    <span class="screw bl" aria-hidden="true"></span><span class="screw br" aria-hidden="true"></span>
+
+    <header class="badge-row">
+      <h1 class="brand">AirCast <span class="model">Model TV-1 &nbsp;Stereo Picture Receiver</span></h1>
+      <div class="lamps" role="status">
+        <span class="jewel-wrap"><span class="jewel" id="lampTv"></span><span id="tvText">TV</span></span>
+        <span class="jewel-wrap"><span class="jewel" id="lampPic"></span><span id="picText">Picture</span></span>
+        <button class="chip chip-small" id="pairBtn" title="Pair with a TV or switch TVs">Pair</button>
+      </div>
+    </header>
+
+    <div class="update-bar" id="updateBar" role="status" hidden>
+      <span id="updateText"></span>
+      <button class="chip chip-amber chip-small" id="updateRestart">Restart now</button>
+    </div>
+
+    <div class="display" id="display">
+      <div class="display-glass">
+        <div class="pair-panel" id="pairPanel" role="dialog" aria-label="Pair a TV" hidden>
+          <div class="pp-head">
+            <p class="d-kicker">TV setup</p>
+            <button class="chip chip-small" id="pairClose">Close</button>
+          </div>
+          <div id="pairBody"></div>
+        </div>
+        <div class="crt" id="crt" aria-hidden="true">
+          <img id="crtImg" alt="">
+          <span class="crt-none" id="crtNone">No picture</span>
+        </div>
+        <div class="glass-main">
+        <div class="readout">
+          <div class="readout-main">
+            <p class="d-kicker" id="dKicker"></p>
+            <p class="d-title" id="dTitle">Warming up</p>
+            <p class="d-sub" id="dSub"></p>
+          </div>
+          <div class="readout-time">
+            <span class="t-now" id="tNow"></span>
+            <span class="t-total" id="tTotal"></span>
+          </div>
+        </div>
+
+        <div class="dial" id="dial" role="slider" tabindex="-1" aria-label="Position in the video"
+             aria-valuemin="0" aria-valuemax="0" aria-valuenow="0" aria-valuetext="">
+          <svg id="dialSvg" preserveAspectRatio="none" aria-hidden="true"></svg>
+          <div class="needle" id="needle" aria-hidden="true"></div>
+          <div class="needle ghost" id="ghost" aria-hidden="true"><span id="ghostTime"></span></div>
+        </div>
+
+        <div class="up-next" id="upNext" hidden>
+          <p class="un-text"><span id="unTitle"></span> <span class="un-count" id="unCount"></span></p>
+          <div class="un-buttons">
+            <button class="chip chip-amber" id="unPlay">Play next episode</button>
+            <button class="chip" id="unCancel">Not now</button>
+          </div>
+        </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="controls">
+      <!-- cassette-deck piano keys: Play and Pause latch down like the real thing -->
+      <div class="deck-keys">
+        <div class="key-labels" aria-hidden="true">
+          <span>Back 30s</span><span>Play</span><span>Ahead 30s</span><span>Pause</span><span>Stop</span>
+        </div>
+        <div class="keybed" role="group" aria-label="Playback controls">
+          <button class="pkey" id="kBack" aria-label="Back 30 seconds" aria-keyshortcuts="ArrowLeft">
+            <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M15 9 5 16l10 7zM27 9l-10 7 10 7z"/></svg>
+          </button>
+          <button class="pkey" id="kPlay" aria-label="Play" aria-keyshortcuts="Space">
+            <span class="key-led" aria-hidden="true"></span>
+            <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M10 7v18l15-9z"/></svg>
+          </button>
+          <button class="pkey" id="kAhead" aria-label="Ahead 30 seconds" aria-keyshortcuts="ArrowRight">
+            <svg viewBox="0 0 32 32" aria-hidden="true"><path d="M5 9l10 7-10 7zM17 9l10 7-10 7z"/></svg>
+          </button>
+          <button class="pkey" id="kPause" aria-label="Pause">
+            <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="9" y="8" width="5" height="16" rx=".8"/><rect x="18" y="8" width="5" height="16" rx=".8"/></svg>
+          </button>
+          <button class="pkey pkey-stop" id="kStop" aria-label="Stop">
+            <svg viewBox="0 0 32 32" aria-hidden="true"><rect x="9" y="9" width="14" height="14" rx="1"/></svg>
+          </button>
+        </div>
+      </div>
+
+      <!-- rotary jump knob -->
+      <div class="knob-unit">
+        <div class="knob-scale" aria-hidden="true">
+          <span class="ks-l">Back</span><span class="ks-r">Ahead</span>
+        </div>
+        <div class="knob" id="knob" role="slider" tabindex="0" aria-label="Jump knob: turn to skip back or ahead 30 seconds a click"
+             aria-valuemin="-1" aria-valuemax="1" aria-valuenow="0">
+          <div class="knob-skirt"></div>
+          <div class="knob-body"><div class="knob-cap"><span class="knob-mark"></span></div></div>
+        </div>
+        <span class="knob-label">Jump</span>
+      </div>
+
+      <!-- bat-handle toggle -->
+      <div class="toggle-unit">
+        <span class="tg-on" aria-hidden="true">On</span>
+        <button class="bat" id="subsSwitch" role="switch" aria-checked="false" aria-label="Subtitles">
+          <span class="bat-plate"></span><span class="bat-nut"></span><span class="bat-lever"></span>
+        </button>
+        <span class="tg-off" aria-hidden="true">Off</span>
+        <span class="toggle-label"><span class="jewel small" id="lampSubs"></span>Subtitles</span>
+      </div>
+    </div>
+
+    <p class="hint"><span id="hint">Space to pause, arrow keys to skip 30 seconds</span><span class="ver" id="ver"></span></p>
+  </section>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/app.js"></script>
+</body>
+</html>
