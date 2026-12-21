@@ -276,6 +276,9 @@ class Library:
             return []
         out = []
         st = z.stat()
+        stored = sum(1 for m in members if m.compress_type == zipfile.ZIP_STORED)
+        log.info("zip %s: %d videos, %d readable in place%s", z.name, len(members), stored,
+                 "" if stored == len(members) else " (the rest are compressed and get unpacked on first play)")
         for m in members:
             key = f"{z}::{m.filename}"
             it = {"id": item_id(key), "key": key, "kind": "zip", "zip": str(z), "member": m.filename,
@@ -322,6 +325,16 @@ class Library:
         return info
 
     def _make_thumbs(self) -> None:
+        with self.lock:
+            if getattr(self, "_thumbing", False):
+                return
+            self._thumbing = True
+        try:
+            self._make_thumbs_inner()
+        finally:
+            self._thumbing = False
+
+    def _make_thumbs_inner(self) -> None:
         for it in list(self.items.values()):
             src = it.get("path") or it.get("src")
             if not src:
@@ -335,12 +348,21 @@ class Library:
                       "zscale=t=bt709:m=bt709:r=tv,format=yuvj420p")
             else:
                 vf = "scale=640:-2"
+            t0 = time.time()
             try:
-                subprocess.run([ffmpeg(), "-hide_banner", "-loglevel", "error", "-ss", str(at), "-i", src,
-                                "-frames:v", "1", "-vf", vf, "-q:v", "4", "-y", str(out)], timeout=60,
-                               creationflags=NO_WINDOW)
+                r = subprocess.run([ffmpeg(), "-hide_banner", "-loglevel", "error", "-ss", str(at), "-i", src,
+                                    "-frames:v", "1", "-vf", vf, "-q:v", "4", "-y", str(out)], timeout=180,
+                                   capture_output=True, text=True, errors="replace", creationflags=NO_WINDOW)
+                if not out.exists():
+                    log.warning("no still for %s (ffmpeg exit %s): %s", it.get("title"), r.returncode, r.stderr.strip()[-400:])
+                    if it.get("hdr"):  # retry without HDR tone-mapping, plain scale
+                        subprocess.run([ffmpeg(), "-hide_banner", "-loglevel", "error", "-ss", str(at), "-i", src,
+                                        "-frames:v", "1", "-vf", "scale=640:-2,format=yuvj420p", "-q:v", "4", "-y",
+                                        str(out)], timeout=180, capture_output=True, creationflags=NO_WINDOW)
+                else:
+                    log.info("still for %s took %.1fs", it.get("title"), time.time() - t0)
             except Exception as e:  # noqa: BLE001
-                log.warning("thumbnail failed for %s: %s", src, e)
+                log.warning("thumbnail failed for %s: %s", it.get("title"), e)
 
     # -- progress
     def set_progress(self, it: dict, pos: float, done: bool = False) -> None:
@@ -1147,7 +1169,11 @@ def background_jobs() -> None:
     if tools_ok:
         threading.Thread(target=PLAYER.warm_up, daemon=True).start()
     LIB.scan()
+    last_thumbs = time.time()
     while True:
+        if PLAYER.phase in ("idle", "ended") and time.time() - last_thumbs > 300:
+            last_thumbs = time.time()
+            threading.Thread(target=LIB._make_thumbs, daemon=True).start()
         if PLAYER.phase in ("idle", "error", "ended", "paused") and time.time() - TVBOX.checked > 20:
             TVBOX.check()
         time.sleep(2)
@@ -1171,6 +1197,10 @@ def main() -> None:
         log.error("port %s is busy", PORT)
         return
     log.info("AirCast %s starting (%s)", VERSION, "exe" if FROZEN else "source")
+    try:
+        log.info("ffmpeg: %s | NVIDIA GPU: %s", find_ffmpeg(), bool(shutil.which("nvidia-smi")))
+    except Exception as e:  # noqa: BLE001
+        log.info("ffmpeg not found yet: %s", e)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     threading.Thread(target=background_jobs, daemon=True).start()
     if "--no-window" in sys.argv:
